@@ -26,7 +26,8 @@ const FigmaLLM = () => {
     const [selectedModel, setSelectedModel] = useState('gemma3:4b');
     const [selectedSource, setSelectedSource] = useState('local');
     const [dropdownOpen, setDropdownOpen] = useState(false);
-    const [models, setModels] = useState<{local:string[],opencode:string[]}>({local:[],opencode:[]});
+    // Modelos agrupados por proveedor (local y los que tienen clave activa), según /api/llm-models.
+    const [grupos, setGrupos] = useState<{fuente:string,etiqueta:string,modelos:string[]}[]>([]);
     // FIX-UI: true cuando la seleccion NO se pudo persistir => el pill se marca en rojo
     // en vez de mostrar un modelo que el backend no usa.
     const [modelDirty, setModelDirty] = useState(false);
@@ -112,7 +113,7 @@ const FigmaLLM = () => {
 
     useEffect(() => {
         axios.get('/api/llm-models').then(r => {
-            setModels(r.data);
+            setGrupos(Array.isArray(r.data.grupos) ? r.data.grupos : []);
             // FIX-UI: antes se pintaba local[0] (p.ej. qwen3:30b) como modelo activo,
             // aunque settings.llm_modelo fuera otro. Ahora sincronizamos con la DB.
             if (r.data.active_source) setSelectedSource(r.data.active_source);
@@ -191,12 +192,7 @@ const FigmaLLM = () => {
             setMessages(prev => [...prev, botMessage]);
 
             setRagInfo({ model: response.data.model || '—', source: response.data.source || 'local', key_name: response.data.key_name || '—' });
-            // FIX-UI: si el backend inferenció con otro modelo (fallback, api_keys),
-            // el pill se corrige solo en vez de seguir mostrando la selección teórica.
-            if (response.data.model && response.data.model !== selectedModel) {
-                setSelectedModel(response.data.model);
-                setSelectedSource(response.data.source || selectedSource);
-            }
+            // El selector muestra el modelo configurado; si respondió un respaldo, se ve en la línea de estado (ragInfo).
 
             if (!activeSessionId && response.data.session_id) {
                 setActiveSessionId(response.data.session_id);
@@ -294,7 +290,7 @@ const FigmaLLM = () => {
                                 title={modelDirty ? 'No se pudo guardar la selección — el motor sigue usando el modelo anterior' : `Modelo persistido en settings: ${selectedModel}`}
                                 className={`flex items-center gap-1.5 bg-slate-950 border rounded-md px-2.5 py-1 text-[10px] font-bold text-slate-200 transition-colors ${modelDirty ? 'border-rose-500' : 'border-slate-600 hover:border-slate-400'}`}
                             >
-                                <span className="text-rose-400 uppercase tracking-wider">{selectedSource === 'opencode' ? 'OPENCODE' : 'LOCAL'}</span>
+                                <span className="text-rose-400 uppercase tracking-wider">{selectedSource === 'local' ? 'LOCAL' : (grupos.find(g => g.fuente === selectedSource)?.etiqueta || selectedSource).split(' ')[0]}</span>
                                 <span className="text-slate-500">·</span>
                                 <span className="truncate max-w-[120px]">{selectedModel}</span>
                                 {modelDirty && <span className="text-rose-400 font-black" aria-hidden="true">!</span>}
@@ -306,25 +302,20 @@ const FigmaLLM = () => {
                                     aria-label="Seleccionar modelo LLM"
                                     className="absolute right-0 top-full mt-2 z-50 bg-slate-950 border border-slate-600 rounded-lg shadow-2xl min-w-[240px] max-h-[min(60vh,420px)] overflow-y-auto custom-scrollbar"
                                 >
-                                    <div className="sticky top-0 z-10 bg-slate-800/95 backdrop-blur-sm text-[10px] leading-4 font-black uppercase tracking-widest text-slate-300 px-3 py-2 border-b border-slate-600">LOCAL · Ollama</div>
-                                    {models.local.map(m => (
-                                        <button
-                                            key={m}
-                                            role="option"
-                                            aria-selected={selectedSource === 'local' && selectedModel === m}
-                                            onClick={() => changeModel('local', m)}
-                                            className={`w-full text-left px-3 py-2 text-[11px] text-slate-200 hover:bg-slate-700 transition-colors ${selectedSource === 'local' && selectedModel === m ? 'bg-slate-700 border-l-2 border-rose-500 font-bold' : ''}`}
-                                        >{m}</button>
-                                    ))}
-                                    <div className="sticky z-10 bg-slate-800/95 backdrop-blur-sm text-[10px] leading-4 font-black uppercase tracking-widest text-slate-300 px-3 py-2 border-y border-slate-600">OPENCODE · Remoto · $0</div>
-                                    {models.opencode.map(m => (
-                                        <button
-                                            key={m}
-                                            role="option"
-                                            aria-selected={selectedSource === 'opencode' && selectedModel === m}
-                                            onClick={() => changeModel('opencode', m)}
-                                            className={`w-full text-left px-3 py-2 text-[11px] text-slate-200 hover:bg-slate-700 transition-colors ${selectedSource === 'opencode' && selectedModel === m ? 'bg-slate-700 border-l-2 border-rose-500 font-bold' : ''}`}
-                                        >{m}</button>
+                                    {grupos.map((g, gi) => (
+                                        <div key={g.fuente} role="group" aria-label={g.etiqueta}>
+                                            <div className={`sticky top-0 z-10 bg-slate-800/95 backdrop-blur-sm text-[10px] leading-4 font-black uppercase tracking-widest text-slate-300 px-3 py-2 border-b border-slate-600 ${gi > 0 ? 'border-t' : ''}`}>{g.etiqueta}</div>
+                                            {g.modelos.length === 0 && <div className="px-3 py-2 text-[11px] text-slate-400">Sin modelos disponibles</div>}
+                                            {g.modelos.map(m => (
+                                                <button
+                                                    key={`${g.fuente}-${m}`}
+                                                    role="option"
+                                                    aria-selected={selectedSource === g.fuente && selectedModel === m}
+                                                    onClick={() => changeModel(g.fuente, m)}
+                                                    className={`w-full text-left px-3 py-2 text-[11px] text-slate-200 hover:bg-slate-700 transition-colors ${selectedSource === g.fuente && selectedModel === m ? 'bg-slate-700 border-l-2 border-rose-500 font-bold' : ''}`}
+                                                >{m}</button>
+                                            ))}
+                                        </div>
                                     ))}
                                 </div>
                             )}

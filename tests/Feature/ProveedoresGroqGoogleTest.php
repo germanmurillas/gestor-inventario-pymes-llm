@@ -124,4 +124,18 @@ class ProveedoresGroqGoogleTest extends TestCase
         $this->actingAs($admin)->postJson("/api/api-keys/{$k->id}/test")->assertOk()->assertJsonPath('ok', true);
         Http::assertSent(fn (PeticionHttp $p) => $p->method() === 'GET' && $p->url() === 'https://api.groq.com/openai/v1/models');
     }
+
+    public function test_el_selector_agrupa_por_proveedor_solo_con_claves_activas_y_sin_modelos_cloud_de_ollama(): void
+    {
+        $admin = $this->ajustes(['llm_source' => 'groq', 'llm_modelo' => 'openai/gpt-oss-120b']);
+        $this->clave('groq');
+        Http::fake(['*/api/tags' => Http::response(['models' => [['name' => 'qwen3.5:9b'], ['name' => 'gpt-oss:120b-cloud']]])]);
+
+        $grupos = collect($this->actingAs($admin)->getJson('/api/llm-models')->assertOk()->json('grupos'))->keyBy('fuente');
+
+        $this->assertSame(['qwen3.5:9b'], $grupos['local']['modelos']);
+        $this->assertContains('openai/gpt-oss-120b', $grupos['groq']['modelos']);
+        $this->assertFalse($grupos->has('google'), 'Sin clave activa de Google no debe aparecer');
+        $this->assertFalse($grupos->has('opencode'), 'Sin clave activa de OpenCode no debe aparecer');
+    }
 }

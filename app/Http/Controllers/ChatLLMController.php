@@ -532,7 +532,20 @@ class ChatLLMController extends Controller {
         $effectiveModel = ($activeModel !== '' && $activeModel !== null) ? $activeModel : ($rec?->model_name ?: '');
         $localUnavailable = empty($local);
 
+        // Grupos para el selector del chat: los modelos que corren en el servidor (sin los "-cloud" de Ollama, que
+        // dependen de un servicio externo) y, por proveedor, solo los que tienen una clave activa.
+        $proveedores = $this->providers()->getData(true);
+        $grupos = [['fuente' => 'local', 'etiqueta' => 'Local · en el servidor',
+            'modelos' => array_values(array_filter($local, fn ($m) => !preg_match('/[-:]cloud\b/i', $m)))]];
+        foreach (['groq', 'google', 'opencode-go', 'opencode', 'openai'] as $tipo) {
+            $claves = \App\Models\ApiKey::where('tipo', $tipo)->where('activo', true)->pluck('model_name')->filter();
+            if (!\App\Models\ApiKey::where('tipo', $tipo)->where('activo', true)->exists()) continue;
+            $modelos = collect($proveedores[$tipo]['models'] ?? [])->merge($claves)->unique()->values()->all();
+            if ($modelos) $grupos[] = ['fuente' => $tipo, 'etiqueta' => $proveedores[$tipo]['label'] ?? $tipo, 'modelos' => $modelos];
+        }
+
         return response()->json([
+            'grupos'           => $grupos,
             'local'            => $local,
             'opencode'         => $opencode,
             'opencode-go'      => \App\Models\ApiKey::where('tipo','opencode-go')->where('activo', true)
