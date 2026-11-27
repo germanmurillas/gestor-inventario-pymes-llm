@@ -27,7 +27,8 @@ const FigmaLLM = () => {
     const [selectedSource, setSelectedSource] = useState('local');
     const [dropdownOpen, setDropdownOpen] = useState(false);
     // Modelos agrupados por proveedor (local y los que tienen clave activa), según /api/llm-models.
-    const [grupos, setGrupos] = useState<{fuente:string,etiqueta:string,modelos:string[]}[]>([]);
+    type ModeloOpcion = { id: string; detalle: string|null; estado: 'disponible'|'limitado'|'no_disponible'; motivo: string|null; marca: 'respaldo'|'recomendado'|null };
+    const [grupos, setGrupos] = useState<{fuente:string,etiqueta:string,descripcion?:string,modelos:ModeloOpcion[]}[]>([]);
     // FIX-UI: true cuando la seleccion NO se pudo persistir => el pill se marca en rojo
     // en vez de mostrar un modelo que el backend no usa.
     const [modelDirty, setModelDirty] = useState(false);
@@ -300,21 +301,37 @@ const FigmaLLM = () => {
                                 <div
                                     role="listbox"
                                     aria-label="Seleccionar modelo LLM"
-                                    className="absolute right-0 top-full mt-2 z-50 bg-slate-950 border border-slate-600 rounded-lg shadow-2xl min-w-[240px] max-h-[min(60vh,420px)] overflow-y-auto custom-scrollbar"
+                                    className="absolute right-0 top-full mt-2 z-50 bg-slate-950 border border-slate-600 rounded-lg shadow-2xl w-[min(92vw,380px)] max-h-[min(65vh,480px)] overflow-y-auto custom-scrollbar"
                                 >
                                     {grupos.map((g, gi) => (
-                                        <div key={g.fuente} role="group" aria-label={g.etiqueta}>
-                                            <div className={`sticky top-0 z-10 bg-slate-800/95 backdrop-blur-sm text-[10px] leading-4 font-black uppercase tracking-widest text-slate-300 px-3 py-2 border-b border-slate-600 ${gi > 0 ? 'border-t' : ''}`}>{g.etiqueta}</div>
+                                        <div key={g.fuente} role="group" aria-labelledby={`grupo-${g.fuente}`}>
+                                            <div id={`grupo-${g.fuente}`} className={`sticky top-0 z-10 bg-slate-800/95 backdrop-blur-sm px-3 py-2 border-b border-slate-600 ${gi > 0 ? 'border-t' : ''}`}>
+                                                <div className="text-[10px] leading-4 font-black uppercase tracking-widest text-slate-200">{g.etiqueta}</div>
+                                                {g.descripcion && <div className="text-[10px] leading-4 text-slate-400 normal-case">{g.descripcion}</div>}
+                                            </div>
                                             {g.modelos.length === 0 && <div className="px-3 py-2 text-[11px] text-slate-400">Sin modelos disponibles</div>}
-                                            {g.modelos.map(m => (
-                                                <button
-                                                    key={`${g.fuente}-${m}`}
-                                                    role="option"
-                                                    aria-selected={selectedSource === g.fuente && selectedModel === m}
-                                                    onClick={() => changeModel(g.fuente, m)}
-                                                    className={`w-full text-left px-3 py-2 text-[11px] text-slate-200 hover:bg-slate-700 transition-colors ${selectedSource === g.fuente && selectedModel === m ? 'bg-slate-700 border-l-2 border-rose-500 font-bold' : ''}`}
-                                                >{m}</button>
-                                            ))}
+                                            {g.modelos.map(m => {
+                                                const activo = selectedSource === g.fuente && selectedModel === m.id;
+                                                const deshabilitado = m.estado === 'no_disponible';
+                                                return (
+                                                    <button
+                                                        key={`${g.fuente}-${m.id}`}
+                                                        role="option"
+                                                        aria-selected={activo && !deshabilitado}
+                                                        aria-disabled={deshabilitado || undefined}
+                                                        onClick={() => { if (!deshabilitado) changeModel(g.fuente, m.id); }}
+                                                        className={`w-full text-left px-3 py-2 transition-colors ${deshabilitado ? 'cursor-not-allowed opacity-50' : 'hover:bg-slate-700'} ${activo ? 'bg-slate-700 border-l-2 border-rose-500' : 'border-l-2 border-transparent'}`}
+                                                    >
+                                                        <span className="flex items-center gap-2">
+                                                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${deshabilitado ? 'bg-slate-500' : m.estado === 'limitado' ? 'bg-amber-400' : 'bg-emerald-400'}`} aria-hidden="true"></span>
+                                                            <span className={`text-[11px] truncate ${deshabilitado ? 'text-slate-400' : 'text-slate-100'} ${activo ? 'font-bold' : ''}`}>{m.id}</span>
+                                                            {m.marca && <span className="shrink-0 px-1.5 rounded bg-indigo-500/20 text-indigo-200 text-[9px] font-black uppercase tracking-wider">{m.marca}</span>}
+                                                            {m.detalle && <span className="ml-auto shrink-0 font-mono text-[10px] text-slate-400">{m.detalle}</span>}
+                                                        </span>
+                                                        {m.motivo && <span className={`block pl-3.5 text-[10px] leading-4 ${m.estado === 'limitado' ? 'text-amber-300' : 'text-slate-400'}`}>{m.motivo}</span>}
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
                                     ))}
                                 </div>

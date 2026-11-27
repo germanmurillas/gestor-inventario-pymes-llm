@@ -174,7 +174,10 @@ class ChatLLMController extends Controller {
                 ]);
                 $contenido = $r->json('message.content');
             }
-            if (!$r->successful()) return null;
+            if (!$r->successful()) {
+                \App\Support\DisponibilidadModelos::registrarFallo((string) $fuente, $modelo, $r->status());
+                return null;
+            }
             $this->sumarTokens($r);
             // Se acepta solo una respuesta que sea exactamente el nombre de una categoría.
             $texto = trim(mb_strtolower($this->stripThinking((string) $contenido)), " \t\n\r.`*\"'");
@@ -507,10 +510,12 @@ class ChatLLMController extends Controller {
     /** GET /api/llm-models — lista dinamica de modelos disponibles */
     public function models() {
         $local = [];
+        $tags = [];
         try {
             $ollama = Http::timeout(3)->get(config('services.ollama.url') . '/api/tags');
             if ($ollama->successful()) {
-                $local = collect($ollama->json('models') ?? [])->pluck('name')->toArray();
+                $tags = $ollama->json('models') ?? [];
+                $local = collect($tags)->pluck('name')->toArray();
             }
         } catch (\Exception $e) {}
 
@@ -532,16 +537,13 @@ class ChatLLMController extends Controller {
         $effectiveModel = ($activeModel !== '' && $activeModel !== null) ? $activeModel : ($rec?->model_name ?: '');
         $localUnavailable = empty($local);
 
-        // Grupos para el selector del chat: los modelos que corren en el servidor (sin los "-cloud" de Ollama, que
-        // dependen de un servicio externo) y, por proveedor, solo los que tienen una clave activa.
+        // Grupos para el selector del chat, consultados sin gastar tokens (App\Support\DisponibilidadModelos): los modelos
+        // que corren en el servidor, con su tamaño, y cada proveedor en la nube con clave activa, según su lista de modelos.
         $proveedores = $this->providers()->getData(true);
-        $grupos = [['fuente' => 'local', 'etiqueta' => 'Local · en el servidor',
-            'modelos' => array_values(array_filter($local, fn ($m) => !preg_match('/[-:]cloud\b/i', $m)))]];
+        $recomendado = DB::table('settings')->where('clave', 'llm_modelo_recomendado')->value('valor');
+        $grupos = [\App\Support\DisponibilidadModelos::local($tags, (float) config('services.ollama.max_gb', 13), config('services.ollama.respaldo'))];
         foreach (['groq', 'google', 'opencode-go', 'opencode', 'openai'] as $tipo) {
-            $claves = \App\Models\ApiKey::where('tipo', $tipo)->where('activo', true)->pluck('model_name')->filter();
-            if (!\App\Models\ApiKey::where('tipo', $tipo)->where('activo', true)->exists()) continue;
-            $modelos = collect($proveedores[$tipo]['models'] ?? [])->merge($claves)->unique()->values()->all();
-            if ($modelos) $grupos[] = ['fuente' => $tipo, 'etiqueta' => $proveedores[$tipo]['label'] ?? $tipo, 'modelos' => $modelos];
+            if ($g = \App\Support\DisponibilidadModelos::nube($tipo, $proveedores[$tipo] ?? [], $recomendado)) $grupos[] = $g;
         }
 
         return response()->json([
@@ -787,6 +789,7 @@ class ChatLLMController extends Controller {
                 ->post($cfg['url'], $payload);
 
             if ($response->successful()) {
+                \App\Support\DisponibilidadModelos::registrarExito($llmSource, (string) $llmModelo);
                 $this->sumarTokens($response);
                 if ($isNativeLocal) {
                     // FIX-RAG(v2.1): /api/chat nativo devuelve {message:{content}}
@@ -845,6 +848,7 @@ class ChatLLMController extends Controller {
             }
 
             $errBody = $response->body();
+            \App\Support\DisponibilidadModelos::registrarFallo($llmSource, (string) $llmModelo, $response->status());
             \Log::error("LLM inference error [{$llmSource}]: " . $response->status() . " — " . mb_substr($errBody, 0, 300));
         } catch (\Exception $e) {
             \Log::error("LLM connection error [{$llmSource}]: " . $e->getMessage());
@@ -915,7 +919,11 @@ class ChatLLMController extends Controller {
                     'User-Agent' => 'pymetory/1.0 (asistente de inventarios; trabajo de grado Univalle)',
                 ] : [])
                 ->post($url, ['model' => $modelo, 'messages' => $mensajes, 'temperature' => 0.3]);
-            if (!$r->successful()) return null;
+            if (!$r->successful()) {
+                \App\Support\DisponibilidadModelos::registrarFallo($fuente, $modelo, $r->status());
+                return null;
+            }
+            \App\Support\DisponibilidadModelos::registrarExito($fuente, $modelo);
             $this->sumarTokens($r);
             $texto = trim($this->stripThinking((string) $r->json('choices.0.message.content')));
             return $texto === '' ? null : [$texto, "{$modelo} (respaldo en la nube)", $fuente];

@@ -34,6 +34,7 @@ class EvaluarAsistente extends Command
         {--solo= : Ejecutar solo las N primeras preguntas}
         {--fuente= : Proveedor solo para esta ejecución (local, groq, google, opencode-go, opencode, openai), sin cambiar los ajustes}
         {--modelo= : Modelo solo para esta ejecución, sin cambiar los ajustes}
+        {--pausa=0 : Segundos de espera entre preguntas (p. ej. 13 con Groq gratis, límite de 8.000 tokens por minuto)}
         {--recalificar= : Volver a calificar un archivo de resultados guardado (sin consultar al asistente)}
         {--importar=* : Registrar en llm_evaluaciones archivos de resultados ya guardados (sin consultar al asistente)}';
     protected $description = 'Mide la precisión del asistente contra la base de datos';
@@ -63,6 +64,7 @@ class EvaluarAsistente extends Command
 
         $resultados = [];
         foreach ($preguntas as $i => $c) {
+            if ($i > 0 && ($pausa = (int) $this->option('pausa')) > 0) sleep($pausa);
             $esperado = ($c['verdad'])();
             $intencion = $this->privado($ctrl, 'intencion', $c['pregunta']);
             $t0 = microtime(true);
