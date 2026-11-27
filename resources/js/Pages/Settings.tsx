@@ -17,7 +17,7 @@ axios.defaults.headers.common['X-CSRF-TOKEN'] = CSRF;
 axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
 
 interface UserRow { id: number; name: string; email: string; role: 'admin'|'operario'; created_at: string|null; }
-interface ApiKey { id: number; nombre: string; key_masked: string; base_url: string|null; model_name: string|null; tipo: 'opencode'|'opencode-go'|'openai'|'ollama'; activo: boolean; updated_at: string|null; }
+interface ApiKey { id: number; nombre: string; key_masked: string; base_url: string|null; model_name: string|null; tipo: 'opencode'|'opencode-go'|'openai'|'ollama'|'groq'|'google'; activo: boolean; updated_at: string|null; }
 type SettingsMap = Record<string, string>;
 
 const field = 'w-full px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950/60 text-sm pm-text focus:outline-none focus:border-indigo-500';

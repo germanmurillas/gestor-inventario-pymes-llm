@@ -32,7 +32,7 @@ class EvaluarAsistente extends Command
         {--conjunto=bateria : bateria | validacion | ciega | operario | operario-ciega | pronostico}
         {--etiqueta=medicion : Nombre de la ejecución}
         {--solo= : Ejecutar solo las N primeras preguntas}
-        {--fuente= : Proveedor solo para esta ejecución (local, opencode-go, opencode, openai), sin cambiar los ajustes}
+        {--fuente= : Proveedor solo para esta ejecución (local, groq, google, opencode-go, opencode, openai), sin cambiar los ajustes}
         {--modelo= : Modelo solo para esta ejecución, sin cambiar los ajustes}
         {--recalificar= : Volver a calificar un archivo de resultados guardado (sin consultar al asistente)}
         {--importar=* : Registrar en llm_evaluaciones archivos de resultados ya guardados (sin consultar al asistente)}';

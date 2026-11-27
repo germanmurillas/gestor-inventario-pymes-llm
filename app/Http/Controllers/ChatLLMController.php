@@ -152,21 +152,32 @@ class ChatLLMController extends Controller {
 
     private function clasificarConModelo(string $query): ?string
     {
-        $modelo = DB::table('settings')->where('clave', 'llm_clasificador_modelo')->value('valor');
+        $cfg = DB::table('settings')->whereIn('clave', ['llm_clasificador_modelo', 'llm_clasificador_fuente'])->pluck('valor', 'clave');
+        $modelo = $cfg['llm_clasificador_modelo'] ?? null;
         if (empty($modelo)) return null;
+        // Fuente del clasificador: Ollama (por defecto) o un proveedor de dirección fija (groq, google) con su clave activa.
+        $fuente = $cfg['llm_clasificador_fuente'] ?? 'local';
         $lista = collect(self::CATEGORIAS)->map(fn ($d, $k) => "- {$k}: {$d}")->join("\n");
+        $mensajes = [
+            ['role' => 'system', 'content' => "Clasifica la pregunta de un usuario de un sistema de inventario de una panadería en UNA categoría. Responde solo con el nombre de la categoría.\n{$lista}"],
+            ['role' => 'user', 'content' => $query],
+        ];
         try {
-            $r = Http::timeout(15)->post(config('services.ollama.url') . '/api/chat', [
-                'model' => $modelo, 'stream' => false, 'options' => ['temperature' => 0],
-                'messages' => [
-                    ['role' => 'system', 'content' => "Clasifica la pregunta de un usuario de un sistema de inventario de una panadería en UNA categoría. Responde solo con el nombre de la categoría.\n{$lista}"],
-                    ['role' => 'user', 'content' => $query],
-                ],
-            ]);
+            if ($url = self::urlProveedor((string) $fuente)) {
+                $clave = \App\Models\ApiKey::where('tipo', $fuente)->where('activo', true)->first();
+                if (!$clave) return null;
+                $r = Http::timeout(15)->withToken($clave->key)->post($url, ['model' => $modelo, 'messages' => $mensajes, 'temperature' => 0]);
+                $contenido = $r->json('choices.0.message.content');
+            } else {
+                $r = Http::timeout(15)->post(config('services.ollama.url') . '/api/chat', [
+                    'model' => $modelo, 'stream' => false, 'options' => ['temperature' => 0], 'messages' => $mensajes,
+                ]);
+                $contenido = $r->json('message.content');
+            }
             if (!$r->successful()) return null;
             $this->sumarTokens($r);
             // Se acepta solo una respuesta que sea exactamente el nombre de una categoría.
-            $texto = trim(mb_strtolower($this->stripThinking((string) $r->json('message.content'))), " \t\n\r.`*\"'");
+            $texto = trim(mb_strtolower($this->stripThinking((string) $contenido)), " \t\n\r.`*\"'");
             return array_key_exists($texto, self::CATEGORIAS) ? $texto : null;
         } catch (\Exception $e) {
             \Log::warning('Clasificación con el modelo falló: ' . $e->getMessage());
@@ -670,6 +681,9 @@ class ChatLLMController extends Controller {
             'opencode'    => ['url' => $apiBaseUrl ?: 'https://opencode.ai/zen/v1/chat/completions', 'key' => $apiKey],
             'opencode-go' => ['url' => $apiBaseUrl ?: 'https://opencode.ai/zen/go/v1/chat/completions', 'key' => $apiKey, 'go' => true],
             'external'    => ['url' => $apiBaseUrl ?: 'https://api.openai.com/v1/chat/completions', 'key' => $apiKey],
+            // Groq y Google: dirección fija del servidor oficial (config/llm_providers.php), no la guardada.
+            'groq'        => ['url' => self::urlProveedor('groq'), 'key' => $apiKey],
+            'google'      => ['url' => self::urlProveedor('google'), 'key' => $apiKey],
         ];
 
         $sourceCfg = $endpoints[$llmSource] ?? [];
@@ -878,7 +892,7 @@ class ChatLLMController extends Controller {
         $modelo = $cfg['llm_respaldo_modelo'] ?? null;
         if (!$fuente || !$modelo || ($fuente === $fuentePrincipal && $modelo === $modeloPrincipal)) return null;
         $clave = \App\Models\ApiKey::where('tipo', $fuente)->where('activo', true)->first();
-        $url = $clave?->base_url ?: (config("llm_providers.{$fuente}.base_url") ?? null);
+        $url = self::urlProveedor($fuente) ?? ($clave?->base_url ?: (config("llm_providers.{$fuente}.base_url") ?? null));
         if (!$clave || !$url) return null;
         try {
             $r = Http::timeout(30)->withToken($clave->key)
@@ -919,6 +933,17 @@ class ChatLLMController extends Controller {
             \Log::warning("Respaldo local ({$modelo}) falló: " . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * Proveedores con API compatible con OpenAI cuya dirección es fija: se usa siempre la del servidor oficial
+     * (config/llm_providers.php), aunque la clave guardada traiga otra. Null para los demás proveedores.
+     */
+    public const PROVEEDORES_FIJOS = ['groq', 'google'];
+
+    public static function urlProveedor(string $fuente): ?string
+    {
+        return in_array($fuente, self::PROVEEDORES_FIJOS, true) ? config("llm_providers.{$fuente}.base_url") : null;
     }
 
     /** Modelo que corre en el hardware propio (Ollama sin sufijo cloud). Los "-cloud"/":cloud" de Ollama corren en la nube. */

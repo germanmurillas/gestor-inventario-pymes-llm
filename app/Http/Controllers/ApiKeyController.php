@@ -42,7 +42,7 @@ class ApiKeyController extends Controller
             'key'        => 'required|string|max:500',
             'base_url'   => 'nullable|url|max:255',
             'model_name' => 'nullable|string|max:100',
-            'tipo'       => 'required|in:opencode,opencode-go,openai,ollama',
+            'tipo'       => 'required|in:opencode,opencode-go,openai,ollama,groq,google',
             'activo'     => 'boolean',
         ]);
 
@@ -64,7 +64,7 @@ class ApiKeyController extends Controller
             'key'        => 'nullable|string|max:500',
             'base_url'   => 'nullable|url|max:255',
             'model_name' => 'nullable|string|max:100',
-            'tipo'       => 'sometimes|in:opencode,opencode-go,openai,ollama',
+            'tipo'       => 'sometimes|in:opencode,opencode-go,openai,ollama,groq,google',
             'activo'     => 'sometimes|boolean',
         ]);
 
@@ -104,6 +104,8 @@ class ApiKeyController extends Controller
         return match ($tipo) {
             'opencode', 'opencode-go' => [['https', 'opencode.ai']],
             'openai'                  => [['https', 'api.openai.com']],
+            'groq'                    => [['https', 'api.groq.com']],
+            'google'                  => [['https', 'generativelanguage.googleapis.com']],
             'ollama'                  => [[$ollama['scheme'] ?? 'http', $ollama['host'] ?? 'localhost'], ['http', '127.0.0.1'], ['http', 'localhost']],
             default                   => [],
         };
@@ -133,7 +135,8 @@ class ApiKeyController extends Controller
     public function test(ApiKey $apiKey)
     {
         $cfg = config("llm_providers.{$apiKey->tipo}", []);
-        $base = $apiKey->base_url ?: ($cfg['base_url'] ?? '');
+        // Groq y Google: siempre la dirección oficial fija, aunque la clave guarde otra.
+        $base = \App\Http\Controllers\ChatLLMController::urlProveedor($apiKey->tipo) ?? ($apiKey->base_url ?: ($cfg['base_url'] ?? ''));
         $this->audit('probar', $apiKey->id);
 
         if (!$this->urlPermitida($apiKey->tipo, $base)) {

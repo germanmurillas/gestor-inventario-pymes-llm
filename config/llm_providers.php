@@ -31,10 +31,18 @@ return [
         'enabled'  => false,
         'models'   => ['claude-3-5-haiku', 'claude-3-opus'],
     ],
+    // Groq y Google exponen una API compatible con OpenAI; sus direcciones son fijas (servidor oficial).
+    'groq' => [
+        'label'    => 'Groq',
+        'base_url' => 'https://api.groq.com/openai/v1/chat/completions',
+        'enabled'  => true,
+        'models'   => ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
+    ],
     'google' => [
-        'label'    => 'Google AI',
-        'base_url' => 'https://generativelanguage.googleapis.com/v1beta',
-        'enabled'  => false,
-        'models'   => ['gemini-1.5-flash', 'gemini-1.5-pro'],
+        'label'    => 'Google AI (Gemini)',
+        'base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+        'enabled'  => true,
+        // Probados el 27-nov-2026 con la capa gratuita (responden en 1–2 s); 3.7 y 3.8 Flash no respondieron.
+        'models'   => ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'],
     ],
 ];
