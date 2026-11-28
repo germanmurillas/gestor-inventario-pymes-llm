@@ -762,7 +762,7 @@ class ChatLLMController extends Controller {
             // activo por defecto → el campo content llega vacío y saltaba el mensaje
             // fantasma "No pude generar...". Apagamos el reasoning a nivel payload
             // (chat API Ollama nativa) pero sin tocar OpenAI-compatible opencode.
-            if ($llmSource === 'local' && preg_match('/^qwen3/', $llmModelo)) {
+            if ($llmSource === 'local' && preg_match(self::MODELOS_QUE_PIENSAN, $llmModelo)) {
                 $payload['think'] = false;
             }
 
@@ -771,7 +771,7 @@ class ChatLLMController extends Controller {
             // 'think' => false; además max_tokens/temperature cambian de clave.
             $isNativeLocal = ($endpoints[$llmSource]['native'] ?? false) === true;
             if ($llmSource === 'local') {
-                if (preg_match('/^qwen3/', $llmModelo)) {
+                if (preg_match(self::MODELOS_QUE_PIENSAN, $llmModelo)) {
                     $payload['think'] = false;    // desactiva reasoning a nivel payload
                 }
                 $payload['stream'] = false;       // /api/chat nativo exige stream=false
@@ -783,7 +783,10 @@ class ChatLLMController extends Controller {
                 unset($payload['temperature'], $payload['max_tokens']);
             }
             $inicio = microtime(true);
-            $response = Http::timeout($isNativeLocal ? 90 : 60)
+            // Un modelo local tarda en cargar (~30 s) y en leer el contexto sin GPU: se le dan 140 s (Nginx corta a los 180).
+            // read_timeout explícito porque el valor por defecto de PHP (default_socket_timeout = 60) cortaba antes.
+            $espera = $isNativeLocal ? 140 : 60;
+            $response = Http::timeout($espera)->withOptions(['read_timeout' => $espera])
                 ->withToken($cfg['key'] ?: null)
                 ->withHeaders($withHeaders)
                 ->post($cfg['url'], $payload);
@@ -943,7 +946,8 @@ class ChatLLMController extends Controller {
         $restante = 170 - (microtime(true) - $inicio);
         if (!$modelo || $modelo === $modeloPrincipal || $restante < 60) return null;
         try {
-            $r = Http::timeout((int) min(120, $restante))->post(config('services.ollama.url') . '/api/chat', [
+            $espera = (int) min(120, $restante);
+            $r = Http::timeout($espera)->withOptions(['read_timeout' => $espera])->post(config('services.ollama.url') . '/api/chat', [
                 'model' => $modelo, 'messages' => $mensajes, 'stream' => false, 'think' => false,
                 'options' => ['temperature' => 0.3, 'num_predict' => 400],
             ]);
@@ -961,6 +965,9 @@ class ChatLLMController extends Controller {
      * (config/llm_providers.php), aunque la clave guardada traiga otra. Null para los demás proveedores.
      */
     public const PROVEEDORES_FIJOS = ['groq', 'google'];
+
+    /** Modelos locales que "piensan" antes de responder por defecto (content vacío): se les envía think = false. */
+    public const MODELOS_QUE_PIENSAN = '/^(qwen3|gemma4|hf\.co\/.*(qwen3|gemma-4))/i';
 
     public static function urlProveedor(string $fuente): ?string
     {

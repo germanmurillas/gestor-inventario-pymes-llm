@@ -174,4 +174,14 @@ class ProveedoresGroqGoogleTest extends TestCase
         $this->assertSame('no_disponible', $groq['modelos'][0]['estado']);
         $this->assertSame('Sin suscripción o sin saldo en el proveedor', $groq['modelos'][0]['motivo']);
     }
+
+    public function test_gemma4_local_se_consulta_sin_modo_pensar(): void
+    {
+        $u = $this->ajustes(['llm_source' => 'local', 'llm_modelo' => 'gemma4:12b']);
+        Http::fake(['*/api/chat' => Http::response(['message' => ['content' => 'Hola, ¿en qué te ayudo?']])]);
+
+        $this->actingAs($u)->postJson('/chat-rag', ['prompt' => 'hola'])->assertOk()
+            ->assertJsonPath('response', fn ($r) => str_contains($r, 'Hola'));
+        Http::assertSent(fn (PeticionHttp $p) => str_ends_with($p->url(), '/api/chat') && ($p['think'] ?? null) === false);
+    }
 }
