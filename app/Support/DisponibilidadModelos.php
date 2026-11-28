@@ -89,10 +89,12 @@ class DisponibilidadModelos
             $ids = collect($curados)->intersect($ids)->merge(collect($ids)->sort())->unique()->values()->all();
         }
 
-        $modelos = array_map(function ($id) use ($tipo, $estadoProveedor, $recomendado) {
+        $modelos = array_map(function ($id) use ($tipo, $estadoProveedor, $recomendado, $curados) {
             $estado = $estadoProveedor ?? Cache::get("llm_estado:{$tipo}:{$id}") ?? ['estado' => 'disponible', 'motivo' => null];
             return ['id' => $id, 'detalle' => null, 'estado' => $estado['estado'], 'motivo' => $estado['motivo'],
-                'marca' => $id === $recomendado ? 'recomendado' : null];
+                'marca' => $id === $recomendado ? 'recomendado' : null,
+                // Destacados: los recomendados de la configuración; el resto se muestra al pedir "Ver más".
+                'destacado' => in_array($id, $curados, true) || $id === $recomendado];
         }, $ids);
 
         return ['fuente' => $tipo, 'etiqueta' => $proveedor['label'] ?? $tipo,

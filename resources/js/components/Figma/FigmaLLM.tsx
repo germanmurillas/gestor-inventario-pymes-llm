@@ -27,7 +27,8 @@ const FigmaLLM = () => {
     const [selectedSource, setSelectedSource] = useState('local');
     const [dropdownOpen, setDropdownOpen] = useState(false);
     // Modelos agrupados por proveedor (local y los que tienen clave activa), según /api/llm-models.
-    type ModeloOpcion = { id: string; detalle: string|null; estado: 'disponible'|'limitado'|'no_disponible'; motivo: string|null; marca: 'respaldo'|'recomendado'|null };
+    type ModeloOpcion = { id: string; detalle: string|null; estado: 'disponible'|'limitado'|'no_disponible'; motivo: string|null; marca: 'respaldo'|'recomendado'|null; destacado?: boolean };
+    const [gruposAbiertos, setGruposAbiertos] = useState<Record<string, boolean>>({});
     const [grupos, setGrupos] = useState<{fuente:string,etiqueta:string,descripcion?:string,modelos:ModeloOpcion[]}[]>([]);
     // FIX-UI: true cuando la seleccion NO se pudo persistir => el pill se marca en rojo
     // en vez de mostrar un modelo que el backend no usa.
@@ -310,7 +311,14 @@ const FigmaLLM = () => {
                                                 {g.descripcion && <div className="text-[10px] leading-4 text-slate-400 normal-case">{g.descripcion}</div>}
                                             </div>
                                             {g.modelos.length === 0 && <div className="px-3 py-2 text-[11px] text-slate-400">Sin modelos disponibles</div>}
-                                            {g.modelos.map(m => {
+                                            {(() => {
+                                                // Con listas largas se muestran primero los destacados (o los 6 primeros) y el resto con "Ver más".
+                                                const destacados = g.modelos.filter(m => m.destacado || (selectedSource === g.fuente && selectedModel === m.id));
+                                                const base = destacados.length ? destacados : g.modelos.slice(0, 6);
+                                                const visibles = gruposAbiertos[g.fuente] || g.modelos.length <= 8 ? g.modelos : base;
+                                                const ocultos = g.modelos.length - visibles.length;
+                                                return (<>
+                                            {visibles.map(m => {
                                                 const activo = selectedSource === g.fuente && selectedModel === m.id;
                                                 const deshabilitado = m.estado === 'no_disponible';
                                                 return (
@@ -332,6 +340,14 @@ const FigmaLLM = () => {
                                                     </button>
                                                 );
                                             })}
+                                            {ocultos > 0 && (
+                                                <button type="button" onClick={() => setGruposAbiertos(a => ({ ...a, [g.fuente]: true }))}
+                                                    className="w-full text-left px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-indigo-300 hover:bg-slate-800">
+                                                    Ver {ocultos} más
+                                                </button>
+                                            )}
+                                                </>);
+                                            })()}
                                         </div>
                                     ))}
                                 </div>
