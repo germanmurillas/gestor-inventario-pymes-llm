@@ -51,6 +51,8 @@ class DisponibilidadModelos
                     'estado' => $cabe ? 'disponible' : 'no_disponible',
                     'motivo' => $cabe ? null : 'No cabe en el límite de memoria de Ollama (' . number_format($maxGb, 0) . ' GB)',
                     'marca' => $m['name'] === $respaldo ? 'respaldo' : null,
+                    // Se muestran primero los que caben; los demás, al pedir "Ver más".
+                    'destacado' => $cabe,
                 ];
             })->values()->all();
 
