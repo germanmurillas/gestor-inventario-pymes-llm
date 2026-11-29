@@ -66,7 +66,6 @@ class EvaluarAsistente extends Command
         foreach ($preguntas as $i => $c) {
             if ($i > 0 && ($pausa = (int) $this->option('pausa')) > 0) sleep($pausa);
             $esperado = ($c['verdad'])();
-            $intencion = $this->privado($ctrl, 'intencion', $c['pregunta']);
             $t0 = microtime(true);
             // Cada pregunta en su propia sesión (sin turnos previos como contexto) y fuera del historial del usuario.
             $sesion = ChatLLMController::PREFIJO_EVALUACION . $this->option('etiqueta') . ':' . ($i + 1) . ':' . uniqid();
@@ -74,6 +73,8 @@ class EvaluarAsistente extends Command
             $seg = round(microtime(true) - $t0, 2);
             $datos = json_decode($resp->getContent(), true) ?? [];
             $texto = (string) ($datos['response'] ?? '');
+            // La intención es la que usó el propio asistente al responder (antes se clasificaba otra vez aparte: el doble de consultas).
+            $intencion = $datos['intent'] ?? $this->privado($ctrl, 'intencion', $c['pregunta']);
             [$ok, $motivo] = ($c['criterio'])($texto, $esperado);
             $resultados[] = [
                 'n' => $i + 1, 'grupo' => $c['grupo'], 'pregunta' => $c['pregunta'],
