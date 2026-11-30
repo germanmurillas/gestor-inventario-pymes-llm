@@ -21,7 +21,7 @@ class LlmPreciosSeeder extends Seeder
                 'fuente' => $m['fuente'], 'proveedor' => $m['proveedor'],
                 'entrada_usd_millon' => $m['entrada'], 'salida_usd_millon' => $m['salida'],
                 'entrada_pico_usd_millon' => $m['entrada_pico'] ?? null, 'salida_pico_usd_millon' => $m['salida_pico'] ?? null,
-                'nota' => $m['nota'] ?? null, 'fuente_url' => $m['fuente_url'], 'consultado_el' => $consultado,
+                'nota' => $m['nota'] ?? null, 'fuente_url' => $m['fuente_url'], 'consultado_el' => $m['consultado'] ?? $consultado,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
         }

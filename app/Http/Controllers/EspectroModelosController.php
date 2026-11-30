@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\DB;
  * GET /api/llm/espectro — datos de la palanca de modelos (Ajustes → Motor RAG).
  * Cruza la última medición de cada modelo en cada conjunto de preguntas (llm_evaluaciones) con su precio oficial
  * (llm_precios). Devuelve los modelos de menor a mayor costo por consulta y el costo de cada uno frente al
- * recomendado (setting llm_modelo_recomendado). Solo aparecen modelos con precio y con mediciones.
+ * recomendado (setting llm_modelo_recomendado). Solo aparecen modelos con precio y con mediciones; cada uno indica si
+ * hoy está disponible (consulta en vivo, sin gastar tokens) o si su medición quedó como registro histórico.
  */
 class EspectroModelosController extends Controller
 {
@@ -43,6 +44,22 @@ class EspectroModelosController extends Controller
                 'fuente_precio' => $p->fuente_url, 'precio_consultado_el' => $p->consultado_el,
             ];
         })->sortBy([['usd_por_consulta', 'asc'], ['precision', 'desc']])->values();
+
+        // Disponibilidad hoy, con la misma consulta en vivo (sin gastar tokens) del selector del chat. Las mediciones de
+        // los modelos que ya no se pueden usar se conservan: son el registro histórico (p. ej. la comparación del 1-oct).
+        $grupos = collect(app(ChatLLMController::class)->models()->getData(true)['grupos'] ?? [])->keyBy('fuente');
+        $modelos = $modelos->map(function ($m) use ($grupos) {
+            $grupo = $grupos[$m['fuente']] ?? null;
+            $item = $grupo ? collect($grupo['modelos'])->firstWhere('id', $m['modelo']) : null;
+            [$disponible, $motivo] = match (true) {
+                $item !== null => [$item['estado'] !== 'no_disponible', $item['motivo']],
+                $m['fuente'] === 'local' && (bool) preg_match('/[-:]cloud\b/i', $m['modelo'])
+                    => [false, 'Modelo de Ollama Cloud: no corre en el servidor y ese servicio ya no es gratuito'],
+                $grupo === null => [false, 'Sin una clave activa de este proveedor'],
+                default => [false, 'El proveedor ya no lo ofrece'],
+            };
+            return $m + ['disponible' => $disponible, 'motivo_no_disponible' => $disponible ? null : $motivo];
+        });
 
         $base = $modelos->firstWhere('modelo', $recomendado)['usd_por_consulta'] ?? null;
         $modelos = $modelos->map(fn ($m) => $m + [

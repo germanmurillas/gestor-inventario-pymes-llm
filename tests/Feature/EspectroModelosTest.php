@@ -71,4 +71,27 @@ class EspectroModelosTest extends TestCase
         $this->assertEquals(700.0, $fila->tokens_entrada_prom);
         unlink($archivo);
     }
+
+    public function test_marca_si_cada_modelo_esta_disponible_hoy_y_conserva_la_medicion_historica(): void
+    {
+        $this->seed(LlmPreciosSeeder::class);
+        $this->medicion('openai/gpt-oss-120b', 'groq', 49, 1000, 500);
+        $this->medicion('gpt-oss:120b-cloud', 'local', 49, 1000, 500);
+        $this->medicion('kimi-k3', 'opencode-go', 48, 1000, 500);
+        \App\Models\ApiKey::create(['nombre' => 'Groq', 'key' => 'gsk-prueba-1234', 'tipo' => 'groq', 'activo' => true]);
+        \Illuminate\Support\Facades\Http::fake([
+            '*/api/tags' => \Illuminate\Support\Facades\Http::response(['models' => [['name' => 'qwen3.5:9b', 'size' => 6_600_000_000]]]),
+            'api.groq.com/openai/v1/models' => \Illuminate\Support\Facades\Http::response(['data' => [['id' => 'openai/gpt-oss-120b']]]),
+        ]);
+
+        $modelos = collect($this->actingAs(User::factory()->create(['role' => 'admin']))->getJson('/api/llm/espectro')
+            ->assertOk()->json('modelos'))->keyBy('modelo');
+
+        $this->assertTrue($modelos['openai/gpt-oss-120b']['disponible']);
+        $this->assertFalse($modelos['gpt-oss:120b-cloud']['disponible']);
+        $this->assertStringContainsString('Ollama Cloud', $modelos['gpt-oss:120b-cloud']['motivo_no_disponible']);
+        $this->assertFalse($modelos['kimi-k3']['disponible']);
+        $this->assertSame('Sin una clave activa de este proveedor', $modelos['kimi-k3']['motivo_no_disponible']);
+        $this->assertSame(48, $modelos['kimi-k3']['correctas'], 'La medición histórica se conserva');
+    }
 }

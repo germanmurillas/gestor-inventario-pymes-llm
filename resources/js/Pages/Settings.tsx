@@ -76,7 +76,13 @@ export default function Settings() {
     };
 
     // ── Ollama ──
-    const [ollamaModels, setOllamaModels] = useState<string[]>([]);    const loadOllama = useCallback(async () => { try { const { data } = await axios.get('/ollama-models'); setOllamaModels(data.models ?? []); } catch { setOllamaModels([]); } }, []);
+    const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+    // Modelos por proveedor consultados en vivo (sin gastar tokens), los mismos del selector del chat.
+    const [gruposModelos, setGruposModelos] = useState<{fuente:string,etiqueta:string,modelos:{id:string,detalle:string|null,estado:string,motivo:string|null}[]}[]>([]);
+    const loadOllama = useCallback(async () => {
+        try { const { data } = await axios.get('/ollama-models'); setOllamaModels(data.models ?? []); } catch { setOllamaModels([]); }
+        try { const { data } = await axios.get('/api/llm-models'); setGruposModelos(Array.isArray(data.grupos) ? data.grupos : []); } catch { setGruposModelos([]); }
+    }, []);
 
     // ── API Keys ──
     const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
@@ -281,19 +287,23 @@ export default function Settings() {
                             </div>
                             <select className={field} value={settings.llm_modelo ?? ''} onChange={e => setVal('llm_modelo', e.target.value)}>
                                 <option value="">— Seleccionar —</option>
-                                {settings.llm_source === 'local' && ollamaModels.length > 0 && <optgroup label="▸ Ollama Local">
-                                    {ollamaModels.map(m => <option key={m} value={m}>{m}</option>)}
-                                </optgroup>}
-                                {settings.llm_source !== 'local' && (providers[settings.llm_source]?.models || []).length > 0 && <optgroup label={`▸ ${providers[settings.llm_source]?.label || settings.llm_source}`}>
-                                    {(providers[settings.llm_source]?.models || []).map((m:string) => <option key={m} value={m}>{m}</option>)}
-                                </optgroup>}
-                                {settings.llm_source !== 'local' && apiKeys.filter(k => k.activo && k.tipo === settings.llm_source && k.model_name).length > 0 && <optgroup label="▸ Keys activas">
-                                    {apiKeys.filter(k => k.activo && k.tipo === settings.llm_source && k.model_name).map(k => <option key={`k-${k.id}`} value={k.model_name!}>{k.model_name} [{k.nombre}]</option>)}
-                                </optgroup>}
+                                {gruposModelos.filter(g => g.fuente === (settings.llm_source || 'local')).map(g => (
+                                    <optgroup key={g.fuente} label={`▸ ${g.etiqueta}`}>
+                                        {g.modelos.map(m => (
+                                            <option key={m.id} value={m.id} disabled={m.estado === 'no_disponible'}>
+                                                {m.id}{m.detalle ? ` — ${m.detalle}` : ''}{m.estado === 'no_disponible' ? ` (no disponible: ${m.motivo})` : m.estado === 'limitado' ? ' (límite de uso alcanzado)' : ''}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                ))}
                             </select>
                             <p className="text-[10px] pm-text-muted mt-1">
-                                {ollamaModels.length > 0 && <span>{ollamaModels.length} locales · </span>}
-                                {apiKeys.filter(k => k.activo).length} keys activas · {(providers[settings.llm_source]?.models || []).length} modelos provider
+                                {(() => {
+                                    const g = gruposModelos.find(x => x.fuente === (settings.llm_source || 'local'));
+                                    if (!g) return 'Sin una clave activa para este origen: agrégala en API Keys.';
+                                    const disp = g.modelos.filter(m => m.estado !== 'no_disponible').length;
+                                    return `${disp} de ${g.modelos.length} modelos disponibles · lista consultada en vivo al proveedor, sin gastar tokens`;
+                                })()}
                             </p>
                         </div>
 
